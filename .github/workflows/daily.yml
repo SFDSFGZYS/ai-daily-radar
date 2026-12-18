@@ -43,6 +43,7 @@ jobs:
           LLM_API_KEY: ${{ secrets.LLM_API_KEY }}
           LLM_BASE_URL: ${{ secrets.LLM_BASE_URL }}
           LLM_MODEL: ${{ secrets.LLM_MODEL }}
+          LLM_MAX_TOKENS: ${{ secrets.LLM_MAX_TOKENS }}
           GITHUB_TOKEN: ${{ github.token }}
           LOG_LEVEL: INFO
         run: |

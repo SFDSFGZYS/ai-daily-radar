@@ -1141,6 +1141,92 @@ def call_gemini(system_prompt: str, user_prompt: str) -> tuple[str, str]:
     raise RuntimeError(last_error)
 
 
+def message_text(content: Any) -> str:
+    if isinstance(content, str):
+        return content.strip()
+    if isinstance(content, dict):
+        for key in ("text", "content", "value"):
+            value = content.get(key)
+            if isinstance(value, str) and value.strip():
+                return value.strip()
+        return ""
+    if isinstance(content, list):
+        parts: list[str] = []
+        for part in content:
+            if isinstance(part, str):
+                parts.append(part)
+            elif isinstance(part, dict):
+                value = part.get("text")
+                if isinstance(value, dict):
+                    value = value.get("value") or value.get("text")
+                if value is None:
+                    value = part.get("content")
+                if isinstance(value, str):
+                    parts.append(value)
+        return "".join(parts).strip()
+    return ""
+
+
+def parse_openai_compatible_response(
+    response: dict[str, Any], model: str
+) -> tuple[str, dict[str, Any]]:
+    choices = response.get("choices")
+    if not isinstance(choices, list) or not choices:
+        diagnostic = {
+            "top_level_keys": sorted(response.keys())[:12],
+            "error": truncate(str(response.get("error") or ""), 180),
+        }
+        return "", diagnostic
+    choice = choices[0] if isinstance(choices[0], dict) else {}
+    message = choice.get("message") if isinstance(choice.get("message"), dict) else {}
+    raw_content = message.get("content")
+    text = message_text(raw_content)
+    if not text:
+        legacy_text = choice.get("text")
+        if isinstance(legacy_text, str):
+            text = legacy_text.strip()
+    reasoning = message.get("reasoning_content")
+    if reasoning is None:
+        reasoning = message.get("reasoning")
+    if not text and reasoning:
+        reasoning_text = message_text(reasoning)
+        if reasoning_text:
+            # A few reasoning-model gateways put the final JSON in the reasoning
+            # field. Accept it only when it is the exact brief JSON we requested.
+            try:
+                parsed_reasoning = extract_json_object(reasoning_text)
+                if "overview" in parsed_reasoning and "items" in parsed_reasoning:
+                    text = reasoning_text
+            except (ValueError, json.JSONDecodeError):
+                pass
+    usage = response.get("usage") if isinstance(response.get("usage"), dict) else {}
+    diagnostic = {
+        "finish_reason": choice.get("finish_reason"),
+        "message_keys": sorted(message.keys())[:16],
+        "content_type": type(raw_content).__name__,
+        "content_chars": len(text),
+        "reasoning_present": bool(reasoning),
+        "prompt_tokens": usage.get("prompt_tokens") or usage.get("input_tokens"),
+        "completion_tokens": usage.get("completion_tokens") or usage.get("output_tokens"),
+        "top_level_keys": sorted(response.keys())[:12],
+    }
+    return text, diagnostic
+
+
+def lowered_token_limit(error_text: str, current: int) -> int | None:
+    for match in re.finditer(
+        r"(?i)(?:at most|maximum(?: is| of)?|less than or equal to|<=|supports? up to)"
+        r"\s*(\d{3,6})",
+        error_text,
+    ):
+        value = int(match.group(1))
+        if 256 <= value < current:
+            return value
+    if "max_tokens" in error_text.lower() and current > 4096:
+        return 4096
+    return None
+
+
 def call_openai_compatible(system_prompt: str, user_prompt: str) -> tuple[str, str]:
     api_key = os.getenv("LLM_API_KEY", "").strip()
     base_url = os.getenv("LLM_BASE_URL", "").strip()
@@ -1151,35 +1237,102 @@ def call_openai_compatible(system_prompt: str, user_prompt: str) -> tuple[str, s
     if not endpoint.endswith("/chat/completions"):
         endpoint += "/chat/completions"
     headers = {"Authorization": f"Bearer {api_key}"}
-    base_payload: dict[str, Any] = {
-        "model": model,
-        "messages": [
-            {"role": "system", "content": system_prompt},
-            {"role": "user", "content": user_prompt},
-        ],
-        "temperature": 0.2,
-        "max_tokens": 4096,
-    }
-    payload = dict(base_payload)
-    payload["response_format"] = {"type": "json_object"}
-    status, body, _ = http_post_json(endpoint, payload, timeout=90, headers=headers)
-    if status in {400, 422}:
-        # Some compatible providers do not implement response_format.
-        status, body, _ = http_post_json(endpoint, base_payload, timeout=90, headers=headers)
-    if not (200 <= status < 300):
-        raise RuntimeError(
-            f"OpenAI-compatible endpoint HTTP {status}: "
-            f"{body.decode('utf-8', 'replace')[:300]}"
-        )
-    response = json.loads(body.decode("utf-8", "replace"))
-    content = ((response.get("choices") or [{}])[0].get("message") or {}).get("content")
-    if isinstance(content, list):
-        content = "".join(
-            str(part.get("text") or "") for part in content if isinstance(part, dict)
-        )
-    if not isinstance(content, str) or not content.strip():
-        raise RuntimeError("OpenAI-compatible endpoint returned no text")
-    return content, f"OpenAI-compatible / {model}"
+    try:
+        requested_limit = int(os.getenv("LLM_MAX_TOKENS", "8192"))
+    except ValueError:
+        requested_limit = 8192
+    token_limit = max(1024, min(32768, requested_limit))
+    token_field = "max_tokens"
+    include_response_format = True
+    include_temperature = True
+    last_diagnostic: dict[str, Any] = {}
+    last_http_error = ""
+
+    for _attempt in range(5):
+        payload: dict[str, Any] = {
+            "model": model,
+            "messages": [
+                {"role": "system", "content": system_prompt},
+                {"role": "user", "content": user_prompt},
+            ],
+            token_field: token_limit,
+        }
+        if include_temperature:
+            payload["temperature"] = 0.2
+        if include_response_format:
+            payload["response_format"] = {"type": "json_object"}
+
+        status, body, _ = http_post_json(endpoint, payload, timeout=120, headers=headers)
+        body_text = body.decode("utf-8", "replace")
+
+        if status in {400, 422}:
+            last_http_error = f"HTTP {status}: {body_text[:300]}"
+            error_lower = body_text.lower()
+            changed = False
+            if include_response_format:
+                # Many OpenAI-compatible gateways reject response_format.
+                include_response_format = False
+                changed = True
+            elif token_field == "max_tokens" and (
+                "max_completion_tokens" in error_lower
+                or (
+                    "max_tokens" in error_lower
+                    and any(
+                        phrase in error_lower
+                        for phrase in ("unsupported", "not supported", "unknown", "extra")
+                    )
+                )
+            ):
+                token_field = "max_completion_tokens"
+                changed = True
+            elif include_temperature and "temperature" in error_lower:
+                include_temperature = False
+                changed = True
+            elif token_field in error_lower or "max_tokens" in error_lower:
+                new_limit = lowered_token_limit(body_text, token_limit)
+                if new_limit and new_limit != token_limit:
+                    token_limit = new_limit
+                    changed = True
+            if changed:
+                continue
+            break
+
+        if not (200 <= status < 300):
+            last_http_error = f"HTTP {status}: {body_text[:300]}"
+            break
+
+        try:
+            response = json.loads(body_text)
+        except json.JSONDecodeError:
+            last_http_error = f"invalid JSON response: {body_text[:180]}"
+            break
+        if not isinstance(response, dict):
+            last_http_error = "response JSON is not an object"
+            break
+
+        content, diagnostic = parse_openai_compatible_response(response, model)
+        if content:
+            return content, f"OpenAI-compatible / {model}"
+        last_diagnostic = diagnostic
+
+        # Some reasoning-model gateways return an empty final message when JSON
+        # mode or the completion budget is too tight. Retry with simpler options.
+        if include_response_format:
+            include_response_format = False
+            continue
+        if token_field == "max_tokens" and token_limit < 16384:
+            token_limit = min(16384, token_limit * 2)
+            continue
+        if token_field == "max_tokens":
+            token_field = "max_completion_tokens"
+            include_temperature = False
+            continue
+        break
+
+    details = last_http_error
+    if last_diagnostic:
+        details = json.dumps(last_diagnostic, ensure_ascii=False, separators=(",", ":"))
+    raise RuntimeError(f"OpenAI-compatible endpoint returned no text ({details})")
 
 
 def translate_for_fallback(text: str) -> tuple[str, bool]:

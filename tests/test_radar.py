@@ -299,5 +299,139 @@ class RenderingAndFeishuTests(unittest.TestCase):
                 radar.send_feishu_card("https://example.invalid/hook", "title", "body")
 
 
+class CompatibleProviderTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.env = {
+            "LLM_API_KEY": "test-key",
+            "LLM_BASE_URL": "https://llm.example/v1",
+            "LLM_MODEL": "test-model",
+        }
+
+    def test_empty_json_mode_response_retries_without_response_format(self) -> None:
+        empty = {
+            "choices": [
+                {
+                    "finish_reason": "stop",
+                    "message": {"role": "assistant", "content": ""},
+                }
+            ]
+        }
+        good = {
+            "choices": [
+                {
+                    "finish_reason": "stop",
+                    "message": {
+                        "content": [{"type": "output_text", "text": '{"overview":"ok","items":[]}'}]
+                    },
+                }
+            ]
+        }
+        responses = [
+            (200, json.dumps(empty).encode(), {}),
+            (200, json.dumps(good).encode(), {}),
+        ]
+        with mock.patch.dict("os.environ", self.env, clear=False), mock.patch(
+            "scripts.radar.http_post_json", side_effect=responses
+        ) as post:
+            text, provider = radar.call_openai_compatible("system", "user")
+        self.assertIn('"overview"', text)
+        self.assertEqual(provider, "OpenAI-compatible / test-model")
+        self.assertEqual(post.call_count, 2)
+        first_payload = post.call_args_list[0].args[1]
+        second_payload = post.call_args_list[1].args[1]
+        self.assertIn("response_format", first_payload)
+        self.assertNotIn("response_format", second_payload)
+
+    def test_compat_retries_unsupported_options_and_limits(self) -> None:
+        responses = [
+            (400, b'{"error":"response_format is not supported"}', {}),
+            (400, b'{"error":"max_tokens must be less than or equal to 2048"}', {}),
+            (
+                200,
+                b'{"choices":[{"finish_reason":"stop","message":{"content":"{\\"overview\\":\\"ok\\",\\"items\\":[]}"}}]}',
+                {},
+            ),
+        ]
+        with mock.patch.dict("os.environ", self.env, clear=False), mock.patch(
+            "scripts.radar.http_post_json", side_effect=responses
+        ) as post:
+            text, _ = radar.call_openai_compatible("system", "user")
+        self.assertIn("overview", text)
+        final_payload = post.call_args_list[-1].args[1]
+        self.assertEqual(final_payload["max_tokens"], 2048)
+        self.assertNotIn("response_format", final_payload)
+
+    def test_empty_length_limited_response_retries_with_larger_budget(self) -> None:
+        limited = {
+            "choices": [
+                {
+                    "finish_reason": "length",
+                    "message": {"role": "assistant", "content": "", "reasoning_content": "thinking"},
+                }
+            ],
+            "usage": {"prompt_tokens": 100, "completion_tokens": 8192},
+        }
+        good = {
+            "choices": [
+                {
+                    "finish_reason": "stop",
+                    "message": {"content": '{"overview":"ok","items":[]}'},
+                }
+            ]
+        }
+        responses = [
+            (200, json.dumps(limited).encode(), {}),
+            (200, json.dumps(limited).encode(), {}),
+            (200, json.dumps(good).encode(), {}),
+        ]
+        with mock.patch.dict("os.environ", self.env, clear=False), mock.patch(
+            "scripts.radar.http_post_json", side_effect=responses
+        ) as post:
+            text, _ = radar.call_openai_compatible("system", "user")
+        self.assertIn("overview", text)
+        self.assertEqual(post.call_count, 3)
+        self.assertEqual(post.call_args_list[2].args[1]["max_tokens"], 16384)
+        self.assertNotIn("response_format", post.call_args_list[2].args[1])
+
+    def test_reasoning_field_json_is_accepted_only_when_shape_matches(self) -> None:
+        response = {
+            "choices": [
+                {
+                    "finish_reason": "stop",
+                    "message": {
+                        "content": None,
+                        "reasoning_content": 'Final answer: {"overview":"ok","items":[]}',
+                    },
+                }
+            ]
+        }
+        with mock.patch.dict("os.environ", self.env, clear=False), mock.patch(
+            "scripts.radar.http_post_json",
+            return_value=(200, json.dumps(response).encode(), {}),
+        ) as post:
+            text, _ = radar.call_openai_compatible("system", "user")
+        self.assertIn('"overview"', text)
+        self.assertEqual(post.call_count, 1)
+
+    def test_empty_response_error_reports_safe_diagnostics(self) -> None:
+        response = {
+            "choices": [
+                {
+                    "finish_reason": "content_filter",
+                    "message": {"role": "assistant", "content": None},
+                }
+            ],
+            "usage": {"prompt_tokens": 123, "completion_tokens": 0},
+        }
+        with mock.patch.dict("os.environ", self.env, clear=False), mock.patch(
+            "scripts.radar.http_post_json",
+            return_value=(200, json.dumps(response).encode(), {}),
+        ) as post:
+            with self.assertRaisesRegex(RuntimeError, "finish_reason") as caught:
+                radar.call_openai_compatible("system", "user")
+        self.assertEqual(post.call_count, 4)
+        self.assertNotIn("test-key", str(caught.exception))
+
+
 if __name__ == "__main__":
     unittest.main()

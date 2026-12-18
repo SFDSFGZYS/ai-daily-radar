@@ -79,6 +79,7 @@
 | `LLM_API_KEY` | 服务商 API Key |
 | `LLM_BASE_URL` | `https://api.deepseek.com/v1` 或 `https://api.openai.com/v1` |
 | `LLM_MODEL` | `deepseek-chat`、`gpt-4o-mini` 等 |
+| `LLM_MAX_TOKENS` | 可选；单次最大输出 token，默认 `8192`。若模型输出被截断，脚本会自动尝试提升到 `16384` |
 
 三种 Secret 要同时填写；脚本会请求 `{LLM_BASE_URL}/chat/completions`。如果同时配置了方案 A 和 B，优先使用方案 B。
 
