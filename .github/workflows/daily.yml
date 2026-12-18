@@ -1,0 +1,62 @@
+name: AI Daily Radar
+
+on:
+  schedule:
+    # 01:00 UTC is 09:00 Beijing time (China Standard Time, UTC+8).
+    # GitHub Actions may start scheduled jobs a few minutes late.
+    - cron: "0 1 * * *"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Only build the report artifact; do not send a Feishu message"
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ai-daily-radar
+  cancel-in-progress: false
+
+jobs:
+  daily-brief:
+    name: Collect and publish AI brief
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Build and deliver report
+        env:
+          FEISHU_WEBHOOK: ${{ secrets.FEISHU_WEBHOOK }}
+          FEISHU_WEBHOOK_SECRET: ${{ secrets.FEISHU_WEBHOOK_SECRET }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GEMINI_MODEL: ${{ secrets.GEMINI_MODEL }}
+          LLM_API_KEY: ${{ secrets.LLM_API_KEY }}
+          LLM_BASE_URL: ${{ secrets.LLM_BASE_URL }}
+          LLM_MODEL: ${{ secrets.LLM_MODEL }}
+          GITHUB_TOKEN: ${{ github.token }}
+          LOG_LEVEL: INFO
+        run: |
+          if [ "${{ inputs.dry_run }}" = "true" ]; then
+            python scripts/radar.py --dry-run --output-dir reports
+          else
+            python scripts/radar.py --output-dir reports
+          fi
+
+      - name: Upload report artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ai-daily-radar-${{ github.run_id }}
+          path: reports/
+          if-no-files-found: ignore
+          retention-days: 30

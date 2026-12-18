@@ -1,0 +1,181 @@
+{
+  "categories": [
+    "大模型与前沿动态",
+    "AI 编程与开发工具",
+    "开源模型与工具",
+    "论文研究",
+    "AI 产品与应用",
+    "行业动态与融资"
+  ],
+  "feeds": [
+    {
+      "name": "OpenAI News",
+      "url": "https://openai.com/news/rss.xml",
+      "source_type": "官方",
+      "category_hint": "大模型与前沿动态",
+      "lang": "en",
+      "weight": 100,
+      "max_items": 30,
+      "ai_filter": false
+    },
+    {
+      "name": "Google AI Blog",
+      "url": "https://blog.google/technology/ai/rss/",
+      "source_type": "官方",
+      "category_hint": "大模型与前沿动态",
+      "lang": "en",
+      "weight": 96,
+      "max_items": 25,
+      "ai_filter": false
+    },
+    {
+      "name": "Google DeepMind",
+      "url": "https://deepmind.google/blog/rss.xml",
+      "source_type": "官方",
+      "category_hint": "大模型与前沿动态",
+      "lang": "en",
+      "weight": 97,
+      "max_items": 25,
+      "ai_filter": false
+    },
+    {
+      "name": "GitHub Blog · AI & ML",
+      "url": "https://github.blog/ai-and-ml/feed/",
+      "source_type": "官方",
+      "category_hint": "AI 编程与开发工具",
+      "lang": "en",
+      "weight": 83,
+      "max_items": 25,
+      "ai_filter": true
+    },
+    {
+      "name": "Hugging Face Blog",
+      "url": "https://huggingface.co/blog/feed.xml",
+      "source_type": "开源",
+      "category_hint": "开源模型与工具",
+      "lang": "en",
+      "weight": 89,
+      "max_items": 25,
+      "ai_filter": false
+    },
+    {
+      "name": "The Verge · AI",
+      "url": "https://www.theverge.com/rss/ai-artificial-intelligence/index.xml",
+      "source_type": "媒体",
+      "category_hint": "AI 产品与应用",
+      "lang": "en",
+      "weight": 79,
+      "max_items": 25,
+      "ai_filter": false
+    },
+    {
+      "name": "TechCrunch · AI",
+      "url": "https://techcrunch.com/category/artificial-intelligence/feed/",
+      "source_type": "媒体",
+      "category_hint": "行业动态与融资",
+      "lang": "en",
+      "weight": 79,
+      "max_items": 25,
+      "ai_filter": false
+    },
+    {
+      "name": "Ars Technica",
+      "url": "https://feeds.arstechnica.com/arstechnica/technology-lab",
+      "source_type": "媒体",
+      "category_hint": "AI 产品与应用",
+      "lang": "en",
+      "weight": 75,
+      "max_items": 25,
+      "ai_filter": true
+    },
+    {
+      "name": "VentureBeat · AI",
+      "url": "https://venturebeat.com/category/ai/feed/",
+      "source_type": "媒体",
+      "category_hint": "AI 产品与应用",
+      "lang": "en",
+      "weight": 73,
+      "max_items": 25,
+      "ai_filter": false
+    },
+    {
+      "name": "MIT Technology Review · AI",
+      "url": "https://www.technologyreview.com/topic/artificial-intelligence/feed/",
+      "source_type": "媒体",
+      "category_hint": "大模型与前沿动态",
+      "lang": "en",
+      "weight": 81,
+      "max_items": 25,
+      "ai_filter": false
+    },
+    {
+      "name": "Wired · AI",
+      "url": "https://www.wired.com/feed/tag/ai/latest/rss",
+      "source_type": "媒体",
+      "category_hint": "行业动态与融资",
+      "lang": "en",
+      "weight": 76,
+      "max_items": 25,
+      "ai_filter": false
+    },
+    {
+      "name": "ZDNET · AI",
+      "url": "https://www.zdnet.com/topic/artificial-intelligence/rss.xml",
+      "source_type": "媒体",
+      "category_hint": "AI 产品与应用",
+      "lang": "en",
+      "weight": 69,
+      "max_items": 25,
+      "ai_filter": false
+    },
+    {
+      "name": "量子位",
+      "url": "https://www.qbitai.com/feed",
+      "source_type": "媒体",
+      "category_hint": "大模型与前沿动态",
+      "lang": "zh",
+      "weight": 77,
+      "max_items": 25,
+      "ai_filter": false
+    },
+    {
+      "name": "InfoQ AI",
+      "url": "https://www.infoq.cn/feed/ai",
+      "source_type": "媒体",
+      "category_hint": "AI 编程与开发工具",
+      "lang": "zh",
+      "weight": 73,
+      "max_items": 25,
+      "ai_filter": true
+    }
+  ],
+  "anthropic_sitemap": {
+    "enabled": true,
+    "name": "Anthropic",
+    "url": "https://www.anthropic.com/sitemap.xml",
+    "weight": 100,
+    "max_items": 6
+  },
+  "arxiv": {
+    "enabled": true,
+    "name": "arXiv cs.AI",
+    "url": "https://export.arxiv.org/api/query?search_query=cat:cs.AI&sortBy=submittedDate&sortOrder=descending&max_results=25",
+    "weight": 84
+  },
+  "github_search": {
+    "enabled": true,
+    "name": "GitHub 新项目",
+    "weight": 79,
+    "topics": ["llm", "ai-agents", "generative-ai"],
+    "min_stars": 3,
+    "per_topic": 8
+  },
+  "hacker_news": {
+    "enabled": true,
+    "name": "Hacker News",
+    "weight": 66,
+    "min_points": 25,
+    "min_comments": 12,
+    "limit": 35
+  }
+}
